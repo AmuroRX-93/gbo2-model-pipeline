@@ -625,24 +625,22 @@ def convert_transforming_ms(code: str, exhibit_id: int, game_dir: str, anim_pack
     with open(os.path.join(gd_dir, f"{exhibit_id:02d}.bin"), "wb") as f:
         f.write(bin_chunks)
     if clip_mode == "awak":
-        if code.startswith(("ung", "uga", "ugp", "fug", "bns", "bsn", "phx")):
-            lbl_fwd, lbl_rev = "变形：独角兽模式 → 毁灭模式 (NT-D)", "变形：毁灭模式 (NT-D) → 独角兽模式"
-        else:
-            lbl_fwd, lbl_rev = "觉醒 / 特殊形态展开", "觉醒 / 特殊形态收回"
+        # Native a0_awak_fa0/fa1 is the Awakening activation emote (not an NT-D armor unfold;
+        # Unicorn/Banshee TFCtrl armor opening is runtime-driven in MSGBO2.exe rather than a BFANIMH clip).
+        clips_meta = [
+            {
+                "label": "觉醒演出：激活姿态 (Awakening)",
+                "source_clip": "awak_fwd",
+                "path": to_ma_rel,
+                "frames": n_ma,
+                "frame_duration": 1.0 / 30.0,
+                "bounds": [min_b, max_b],
+            },
+        ]
     else:
         ma_name = "穿波机 (MA)" if code.startswith("zet_") else "MA 形态"
         lbl_fwd, lbl_rev = f"变形：MS → {ma_name}", f"变形：{ma_name} → MS"
-    doc = {
-        "id": exhibit_id,
-        "code": code,
-        "surfaces": surfaces,
-        "bounds": [min_b, max_b],
-        "vertices": tv,
-        "triangles": tt,
-        "sha256": hashlib.sha256(bin_chunks).hexdigest(),
-        "rigs": [{"names": bone_names, "rest": rest_t12}],
-        "display_pose": [display_pose_t12],
-        "mechanism_clips": [
+        clips_meta = [
             {
                 "label": lbl_fwd,
                 "source_clip": f"{clip_mode}_fwd",
@@ -659,7 +657,18 @@ def convert_transforming_ms(code: str, exhibit_id: int, game_dir: str, anim_pack
                 "frame_duration": 1.0 / 30.0,
                 "bounds": [min_b, max_b],
             },
-        ],
+        ]
+    doc = {
+        "id": exhibit_id,
+        "code": code,
+        "surfaces": surfaces,
+        "bounds": [min_b, max_b],
+        "vertices": tv,
+        "triangles": tt,
+        "sha256": hashlib.sha256(bin_chunks).hexdigest(),
+        "rigs": [{"names": bone_names, "rest": rest_t12}],
+        "display_pose": [display_pose_t12],
+        "mechanism_clips": clips_meta,
     }
     with open(os.path.join(gd_dir, f"{exhibit_id:02d}.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False)

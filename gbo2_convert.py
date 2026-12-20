@@ -198,9 +198,45 @@ SAFE_POSE_ROT_BONES = {
 }
 
 
-def compute_posed_skeleton(mdl: bytes, pose_by_name: dict):
+def load_weapon_mont_pose(cpk_file, anim_fpk_entry: dict) -> dict:
+    """Load native GBO2 stowed-weapon pose (w0_mont_fa0_un_anim.bin / w0_mont_fa0_ul_anim.bin)
+    from weapon/ms/{w_code}/{w_code}_anim.fpk so retractable stowed weapons (e.g. GM III CC beam javelin)
+    fold cleanly into their stowed state."""
+    if not anim_fpk_entry:
+        return {}
+    fpk = cpk_tool.extract_entry(cpk_file, anim_fpk_entry)
+    if fpk[:4] != b"FPK\x00":
+        return {}
+    _, cnt, tbl_off, data_off = struct.unpack_from("<4sIII", fpk, 0)
+    blobs = {}
+    skel_blob = None
+    want = {"w0_mont_fa0_un_anim.bin", "w0_mont_fa0_ul_anim.bin"}
+    for i in range(cnt):
+        raw = fpk[tbl_off + i * 80 : tbl_off + (i + 1) * 80]
+        name = raw[:64].split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        off, sz, _, _ = struct.unpack_from("<4I", raw, 64)
+        if name in want:
+            blobs[name] = fpk[data_off + off : data_off + off + sz]
+        elif name.endswith("_skel.bin"):
+            skel_blob = fpk[data_off + off : data_off + off + sz]
+    if not blobs or not skel_blob:
+        return {}
+    sk_sort_off = struct.unpack_from("<Q", skel_blob, 0x30)[0]
+    sk_names = read_sort_names(skel_blob, sk_sort_off)
+    pose_by_name = {}
+    for key in ("w0_mont_fa0_ul_anim.bin", "w0_mont_fa0_un_anim.bin"):
+        if key in blobs:
+            for bi, trs in parse_bfanim_static(blobs[key]).items():
+                bn = sk_names.get(bi)
+                if bn:
+                    pose_by_name[bn] = trs
+    return pose_by_name
+
+
+def compute_posed_skeleton(mdl: bytes, pose_by_name: dict, full_trs: bool = False):
     """Return (skin_mats, world_mats, name_to_node_idx).
-    ALWAYS preserves each MS's own BFMDLNODE bind translations (tx, ty, tz) so joints NEVER dislocate!"""
+    For MS bodies (full_trs=False), preserves each MS's BFMDLNODE bind translations so joints never dislocate.
+    For a weapon's own stowed clip (full_trs=True, w0_mont_fa0), applies full native T/R/S."""
     node_off = struct.unpack_from("<Q", mdl, 0x30)[0]
     node_cnt = struct.unpack_from("<I", mdl, 0xA0)[0]
     parent_tbl_off = struct.unpack_from("<Q", mdl, 0x80)[0]
@@ -222,12 +258,11 @@ def compute_posed_skeleton(mdl: bytes, pose_by_name: dict):
         bind_world_mats.append(bind_w)
         inv_bind_mats.append(inv_b)
         bn = idx_to_name.get(i, "")
-        # Apply hangar/armed pose rotation to ALL non-root bones (including wings, cannons, VSBRs, tanks, racks),
-        # while ALWAYS preserving each MS's own bind translation (tx, ty, tz) so joints & hand grips NEVER dislocate!
-        # Only LeftShield uses pose translation when non-zero (snaps shield tightly to forearm).
         if pose_by_name and bn and bn != "Root" and bn in pose_by_name:
-            ptx, pty, ptz, prx, pry, prz, _, _, _ = pose_by_name[bn]
-            if bn == "LeftShield" and (abs(ptx) > 1e-4 or abs(pty) > 1e-4 or abs(ptz) > 1e-4):
+            ptx, pty, ptz, prx, pry, prz, psx, psy, psz = pose_by_name[bn]
+            if full_trs:
+                local_mats.append(mat4_trs_deg(ptx, pty, ptz, prx, pry, prz, psx, psy, psz))
+            elif bn == "LeftShield" and (abs(ptx) > 1e-4 or abs(pty) > 1e-4 or abs(ptz) > 1e-4):
                 local_mats.append(mat4_trs_deg(ptx, pty, ptz, prx, pry, prz, sx, sy, sz))
             else:
                 local_mats.append(mat4_trs_deg(tx, ty, tz, prx, pry, prz, sx, sy, sz))
@@ -887,11 +922,11 @@ def append_model_surfaces(
 
         raw_indices = struct.unpack_from(f"<{idx_cnt}{'I' if is_u32_idx else 'H'}", vtx, idx_off)
         pal = sub_palette.get(si, ())
-        has_skin32 = (not is_weapon) and (skin_mats is not None) and (stride == 32) and len(pal) > 0
-        has_skin28 = (not is_weapon) and (skin_mats is not None) and (stride == 28) and len(pal) > 0
+        has_skin32 = (skin_mats is not None) and (stride == 32) and len(pal) > 0
+        has_skin28 = (skin_mats is not None) and (stride == 28) and len(pal) > 0
         sub_bones28 = struct.unpack_from("<4H", mdl, so + 0x48) if has_skin28 else ()
         rigid_mat = None
-        if (not is_weapon) and (skin_mats is not None) and not has_skin32 and not has_skin28:
+        if (skin_mats is not None) and not has_skin32 and not has_skin28:
             # stride == 24 rigid submeshes store their exact single parent bone index (into pal) at so + 0x48!
             b0 = struct.unpack_from("<H", mdl, so + 0x48)[0]
             if len(pal) > 0 and b0 < len(pal):
@@ -1184,9 +1219,19 @@ def convert_ms(
                 except Exception:
                     pass
 
+            w_skin_mats = None
+            if not w_code.startswith("ik_") and bone_name not in (
+                "RightWeapon", "LeftWeapon", "LeftShield", "RightShield", "RightHand", "LeftHand",
+            ):
+                wa_e = toc_index.get((f"weapon/ms/{w_code}", f"{w_code}_anim.fpk"))
+                if wa_e:
+                    mont_pose = load_weapon_mont_pose(cpk_file, wa_e)
+                    if mont_pose:
+                        w_skin_mats, _, _ = compute_posed_skeleton(wmdl, mont_pose, full_trs=True)
+
             parent_palt = load_unit_defcol_palette(cpk_file, toc_index, code)
             av, at = append_model_surfaces(
-                w_code, wmdl, wvtx, wtex, wb_e, None, att_mat,
+                w_code, wmdl, wvtx, wtex, wb_e, w_skin_mats, att_mat,
                 game_dir, cpk_file, tmp_dir, bin_chunks, surfaces, min_b, max_b,
                 is_weapon=True, ik_spline=ik_spline, parent_code=code, parent_palt=parent_palt,
             )
