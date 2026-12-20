@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+output/
+extracted_meta/
+_tmp_dds/
+*.cpk
+*.fpk
+*.bin
+*.dds
+*.png
+*.jpg
+*.tsv
+*.json
