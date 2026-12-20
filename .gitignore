@@ -10,6 +10,7 @@ _tmp_dds/
 *.bin
 *.dds
 *.png
+!docs/*.png
 *.jpg
 *.tsv
 *.json

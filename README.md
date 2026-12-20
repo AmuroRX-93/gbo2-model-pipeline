@@ -6,6 +6,13 @@ Every geometry, visibility, material, recoloring, and animation rule is backed d
 
 ---
 
+## Showcase
+
+![GBO2 Pipeline & Native Transform Showcase](docs/showcase.png)
+*Native `BFMDLH` + `BFCC` recoloring + `BFANIMH` MS ↔ MA transformations (Alex CA, Qubeley, Baund Doc MA, Delta Gundam MA, Delta Kai MA, Ga-Zowmn MA — rendered in Godot).*
+
+---
+
 ## Modules
 
 | Module | Description |
