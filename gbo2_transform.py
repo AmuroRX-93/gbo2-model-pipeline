@@ -358,6 +358,8 @@ def convert_transforming_ms(code: str, exhibit_id: int, game_dir: str, anim_pack
             if mat_idx in m2b and not is_emi_mat:
                 bi = m2b[mat_idx]
                 cn = f"{m_code}_{bi:02d}_col.DDS"
+                if cn not in bfiles and bi == 0 and f"{m_code}_col.DDS" in bfiles:
+                    cn = f"{m_code}_col.DDS"
                 if cn in bfiles:
                     pn = f"{m_code}_bfcc_{bi:02d}_col.png"
                     pa_c = os.path.join(paint_abs, pn)
@@ -367,6 +369,8 @@ def convert_transforming_ms(code: str, exhibit_id: int, game_dir: str, anim_pack
                     else:
                         diff_rel = f"{paint_rel}/{pn}"
                 gn = f"{m_code}_{bi:02d}_gloss.DDS"
+                if gn not in bfiles and bi == 0 and f"{m_code}_gloss.DDS" in bfiles:
+                    gn = f"{m_code}_gloss.DDS"
                 if gn in bfiles:
                     mn_p, rn_p = f"{m_code}_bfcc_{bi:02d}_metal.png", f"{m_code}_bfcc_{bi:02d}_rough.png"
                     if gbo2_convert.unpack_gbo2_gloss_pbr(bfiles[gn], os.path.join(paint_abs, mn_p), os.path.join(paint_abs, rn_p), tmp_dir, f"{m_code}_g{bi}"):
@@ -387,7 +391,12 @@ def convert_transforming_ms(code: str, exhibit_id: int, game_dir: str, anim_pack
                         gbo2_convert.Image.new("RGB", (8, 8), (255, 255, 255)).save(wa)
                     if not diff_rel:
                         diff_rel = f"{paint_rel}/_shared_emissive_white.png"
-            is_glass = (not diff_rel) and (not emi_info) and bool(norm_rel)
+            is_glass = (
+                (not diff_rel)
+                and (not emi_info)
+                and bool(norm_rel)
+                and any(k in mname.lower() for k in ("visor", "glass", "clear", "canopy"))
+            )
             if is_glass:
                 ga = os.path.join(paint_abs, "_shared_visor_glass.png")
                 if not os.path.exists(ga):

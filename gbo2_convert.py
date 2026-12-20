@@ -812,6 +812,9 @@ def append_model_surfaces(
             bi = mat_to_bfcc[mat_idx]
             col_name = f"{code}_{bi:02d}_col.DDS"
             chg_name = f"{code}_{bi:02d}_chg_n2.DDS"
+            if col_name not in bfcc_files and bi == 0 and f"{code}_col.DDS" in bfcc_files:
+                col_name = f"{code}_col.DDS"
+                chg_name = f"{code}_chg_n2.DDS"
             if col_name in bfcc_files:
                 use_parent_recolor = (
                     is_weapon
@@ -841,6 +844,8 @@ def append_model_surfaces(
                     else:
                         diff_rel = f"{paint_rel_dir}/{png_name}"
             gloss_name = f"{code}_{bi:02d}_gloss.DDS"
+            if gloss_name not in bfcc_files and bi == 0 and f"{code}_gloss.DDS" in bfcc_files:
+                gloss_name = f"{code}_gloss.DDS"
             if gloss_name in bfcc_files:
                 m_name = f"{code}_bfcc_{bi:02d}_metal.png"
                 r_name = f"{code}_bfcc_{bi:02d}_rough.png"
@@ -875,8 +880,14 @@ def append_model_surfaces(
                 if not diff_rel:
                     diff_rel = f"{paint_rel_dir}/{w_name}"
 
-        # Real crystal-clear transparent visor / cockpit glass whenever albedo is empty/placeholder and normal map exists!
-        is_glass = (not diff_rel) and (not emi_info) and bool(norm_rel)
+        # Native BFMDLMAT transparent visor/glass check (never turn opaque weapons/armor into glass!)
+        mname_low = mname.lower()
+        is_glass = (
+            (not diff_rel)
+            and (not emi_info)
+            and bool(norm_rel)
+            and any(k in mname_low for k in ("visor", "glass", "clear", "canopy"))
+        )
         if is_glass:
             glass_name = "_shared_visor_glass.png"
             glass_abs = os.path.join(paint_abs_dir, glass_name)
